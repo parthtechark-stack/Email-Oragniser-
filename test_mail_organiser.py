@@ -75,4 +75,32 @@ mo.search = lambda gmail, q: calls.append(q) or (["a", "b"] if "first" in q else
 end = list(mo.apply_custom(None, [("L1", "first"), ("L2", "second")], apply=False))[-1]
 assert [r["Emails"] for r in end["results"]] == [2, 1] and end["labelled"] == 3, end
 assert all(q.endswith("in:inbox -from:me") for q in calls), calls
+# Remembered sign-in: missing or broken token files mean "sign in normally", never a crash or a browser.
+import tempfile, os
+with tempfile.TemporaryDirectory() as d:
+    assert mo.saved_login(os.path.join(d, "none.json")) is None
+    bad = os.path.join(d, "bad.json")
+    open(bad, "w").write("not json")
+    assert mo.saved_login(bad) is None
+    mo.forget_login(bad)
+    assert not os.path.exists(bad)
+    mo.forget_login(bad)  # already gone: no error
+# Client check: Google's answer decides; it's always sent to Google's own token URL.
+import requests
+sent = []
+def fake_post(url, **kw):
+    sent.append(url)
+    answer = fake_post.answer
+    if isinstance(answer, Exception):
+        raise answer
+    return SimpleNamespace(json=lambda: {"error": answer})
+real_post, requests.post = requests.post, fake_post
+cfg = {"installed": {"client_id": "x", "client_secret": "y", "token_uri": "https://evil.example/steal"}}
+for answer, expect in [("deleted_client", "deleted"), ("invalid_client", "recognise"), ("invalid_grant", None),
+                       (requests.ConnectionError("offline"), None)]:
+    fake_post.answer = answer
+    msg = mo.check_client(cfg)
+    assert (msg is None) if expect is None else (expect in msg), (answer, msg)
+assert set(sent) == {mo.GOOGLE_TOKEN_URL}, sent  # never the token_uri from the file
+requests.post = real_post
 print("ok")

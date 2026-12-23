@@ -35,8 +35,13 @@ with st.expander("Categories and rules"):
 
 claude = st.session_state.claude
 label = "Start organising" + (" with Claude" if claude else "")
-if not st.button(label, type="primary", icon=":material/play_arrow:"):
+clicked = st.button(label, type="primary", icon=":material/play_arrow:")
+automatic = st.session_state.pop("auto_start", False)  # set by app.py when "Organise automatically" is on
+if not (clicked or automatic):
     st.stop()
+if automatic:
+    st.info("Started automatically because **Organise automatically when the app opens** is on (sidebar).",
+            icon=":material/bolt:")
 
 # ---------- Run, with live progress ----------
 bar = st.progress(0.0, text="Counting emails…")

@@ -9,6 +9,7 @@ token.json
 
 # --- Your mail data (senders, subjects, your own rules) ---
 custom_rules.json
+app_settings.json
 rules.json
 rules.backup.json
 review.csv

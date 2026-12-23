@@ -423,9 +423,13 @@ def login(client_config, token_file=None):
     """Sign in with a Desktop-app OAuth client (the JSON from Google Cloud Console). Opens a browser tab."""
     creds = None
     if token_file and Path(token_file).exists():
-        creds = Credentials.from_authorized_user_file(token_file, SCOPES)
-        if creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+        try:
+            creds = Credentials.from_authorized_user_file(token_file, SCOPES)
+            if creds.expired and creds.refresh_token:
+                creds.refresh(Request())
+        except Exception:  # revoked, expired for good, or its OAuth client was deleted: sign in from scratch
+            forget_login(token_file)
+            creds = None
     if not creds or not creds.valid:
         if "installed" not in client_config:
             raise ValueError(
@@ -433,13 +437,69 @@ def login(client_config, token_file=None):
                 "redirect_uri_mismatch). In Google Cloud Console > APIs & Services > Credentials, create an "
                 "OAuth client ID of type 'Desktop app', download its JSON and upload that instead."
             )
-        creds = InstalledAppFlow.from_client_config(client_config, SCOPES).run_local_server(port=0)
-    if token_file:  # holds a Gmail refresh token: readable by this user only
-        token = Path(token_file)
-        token.touch(mode=0o600)
-        token.chmod(0o600)
-        token.write_text(creds.to_json())
+        problem = check_client(client_config)
+        if problem:
+            raise ValueError(problem)
+        flow = InstalledAppFlow.from_client_config(client_config, SCOPES)
+        creds = flow.run_local_server(port=0, timeout_seconds=300)  # give up if nobody approves in 5 minutes
+    if token_file:
+        _save_token(token_file, creds)
     return build("gmail", "v1", credentials=creds)
+
+
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+
+def check_client(client_config):
+    """Ask Google whether this OAuth client still exists, before opening a sign-in tab. Returns None if it does
+    (or if Google can't be reached), else a message. Sends only the client's own id and secret, and always to
+    Google's token endpoint, never to an address taken from the file."""
+    import requests  # installed with google-auth-oauthlib
+
+    c = client_config.get("installed") or {}
+    try:
+        error = requests.post(GOOGLE_TOKEN_URL, timeout=15, data={
+            "client_id": c.get("client_id", ""), "client_secret": c.get("client_secret", ""),
+            "grant_type": "refresh_token", "refresh_token": "existence-check"}).json().get("error")
+    except Exception:
+        return None  # offline or unexpected answer: let the normal sign-in try
+    if error == "deleted_client":
+        return ("This OAuth client was deleted in Google Cloud. Create a new Desktop app client "
+                "(Credentials → Create credentials → OAuth client ID → Desktop app), download its JSON and "
+                "upload it under Option 1.")
+    if error == "invalid_client":
+        return ("Google doesn't recognise this OAuth client (its secret may have been reset). Download its JSON "
+                "again from Google Cloud, or create a new Desktop app client, and upload it under Option 1.")
+    return None
+
+
+def _save_token(token_file, creds):
+    """The token holds a Gmail refresh token: keep it readable by this user only."""
+    token = Path(token_file)
+    token.touch(mode=0o600)
+    token.chmod(0o600)
+    token.write_text(creds.to_json())
+
+
+def saved_login(token_file):
+    """Sign in silently with the token an earlier sign-in saved (renewing it if it has expired).
+    Never opens a browser: returns None if there's no usable token, e.g. access was revoked."""
+    path = Path(token_file)
+    if not path.exists():
+        return None
+    try:
+        creds = Credentials.from_authorized_user_file(str(path), SCOPES)
+        if not creds.valid and creds.refresh_token:
+            creds.refresh(Request())
+            _save_token(path, creds)
+        return build("gmail", "v1", credentials=creds) if creds.valid else None
+    except Exception:  # unreadable file, or Google refused to renew it: fall back to a normal sign-in
+        return None
+
+
+def forget_login(token_file):
+    """Sign out on this computer: delete the saved token."""
+    Path(token_file).unlink(missing_ok=True)
 
 
 def search(gmail, query):

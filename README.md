@@ -16,7 +16,7 @@ Sorts a Gmail inbox into labels, from a web page that runs on your own computer.
 4. **Audience → Test users → Add users**: add every Gmail address you want to organise, then **Save**. Without this, Google shows "Access blocked … has not completed the Google verification process".
 5. **Credentials → Create credentials → OAuth client ID**: Application type **Desktop app** (not "Web application", which fails with `redirect_uri_mismatch`). Click **Create**, then **Download JSON**.
 
-Keep that JSON private: it identifies your Google Cloud app.
+Save it as **`credentials.json` in this folder**: the app then signs in with one click, with no upload. Keep it private: it identifies your Google Cloud app (`.gitignore` already excludes it).
 
 ## 2. Install (once)
 
@@ -38,9 +38,12 @@ streamlit run app.py
 
 Your browser opens the app at http://localhost:8501.
 
-1. Upload the JSON from step 1.5.
+1. Sign in, with either option:
+   - **Option 1: Upload a credentials file**: pick the JSON from step 1.5 and click **Sign in with this file**. Leave **Save it as credentials.json** ticked to get one-click sign-in next time (it's saved only once the sign-in works, and replaces an older file).
+   - **Option 2: Use the saved credentials.json**: shown when the file is already in the folder; click **Sign in with Google**.
 2. A Google tab opens. Pick your account. On "Google hasn't verified this app", click **Continue**, then **Allow**. (It's your own app, in testing mode.)
-3. Pick a page at the top:
+3. That's it. With **Keep me signed in on this computer** on (the default), later visits sign in on their own, with no Google step. With **Organise automatically when the app opens** on (sidebar, **Automation**, on by default), Auto organise starts by itself after sign-in, once each time you open the app.
+4. To do more, pick a page at the top:
 
 **Auto organise**
 1. Choose which emails (Inbox, Unread, All mail).
@@ -81,8 +84,9 @@ python mail_organiser.py credentials.json --apply --claude   # plus Claude (ant 
 - Everything runs on your computer. The app listens only on `localhost` (see `.streamlit/config.toml`), so other devices on your network can't open it.
 - Gmail access uses the `gmail.modify` scope, the smallest one that can add labels. The app never deletes or sends email.
 - **Never commit** `credentials.json`, `token.json`, `custom_rules.json`, `rules*.json` or `review.csv`. They hold your OAuth secret, your Gmail access token, or details of your mail, and `.gitignore` already excludes them.
-- The command line saves your Google sign-in in `token.json` (readable only by you). The web app keeps it in memory for the session only.
+- **Keep me signed in** saves your Google sign-in in `token.json` (readable only by you, never committed); with it off, the sign-in lasts only for that browser session. **Sign out** deletes `token.json`.
 - To revoke access at any time: https://myaccount.google.com/permissions. Remove the app there and delete `token.json`.
+- If sign-in suddenly fails and Google shows **deleted_client** or **invalid_client**, the OAuth client was deleted in Google Cloud: create a new Desktop app client (step 1.5), replace `credentials.json`, and delete `token.json`.
 
 ## Files
 
